@@ -10,7 +10,9 @@ of LinkedIn profiles. It uses Clerk for extension sign-in.
    `*.clerk.accounts.dev` instance in the shell used to build.
 3. Run `npm run build` for an optimized Firefox production build, or
    `npm run build:watch` to rebuild that production build when files change.
-   Both write to `build/` and activate the Firefox manifest.
+   Both write to `build/` and activate the Firefox manifest. A successful
+   production build also creates `links-hunter-v<manifest version>.zip` in the
+   project root.
 4. For a faster, unoptimized development build, run `npm run build:dev`. It
    writes to `build-dev/` and activates the Firefox manifest without changing
    the production build in `build/`.
@@ -45,7 +47,7 @@ Copy-Item .\build-firefox\manifest.firefox.json .\build-firefox\manifest.json -F
    results page, such as
    `https://www.linkedin.com/search/results/people/?keywords=engineer`, and
    select **Start**.
-3. Select **Save captured profiles** to send captured profiles to the local API.
+3. Select **Save captured profiles** to send captured profiles to the API.
 
 The sign-in page uses the same Clerk extension provider and storage as the
 popup; after signing in, close the tab and reopen the extension. Add the
