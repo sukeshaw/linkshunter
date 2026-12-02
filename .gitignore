@@ -13,6 +13,7 @@ yalc.lock
 # production
 /build
 /build-dev
+/build-chrome
 
 # misc
 .DS_Store

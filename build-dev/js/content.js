@@ -64,15 +64,24 @@ function findCurrentCompany(main, introSection) {
     Array.from(introSection.querySelectorAll('a[href*="/company/"]')).find(
       (link) => visibleText(link)
     );
+  const introCompanyLogoCard = () =>
+    Array.from(introSection.querySelectorAll('[role="button"]')).find((card) =>
+      card.querySelector('img[src*="company-logo"]')
+    );
+  const findIntroCompany = () => {
+    const companyCard = introCompanyLogoCard();
+    return (
+      visibleText(introCompanyLink()) ||
+      firstVisibleText(introSection, ["[data-test-current-company]"]) ||
+      visibleText(companyCard && (companyCard.querySelector("p") || companyCard))
+    );
+  };
   const experienceSection = Array.from(main.querySelectorAll("section")).find(
     (section) =>
       visibleText(section.querySelector("h2")).toLowerCase() === "experience"
   );
   if (!experienceSection) {
-    return (
-      visibleText(introCompanyLink()) ||
-      firstVisibleText(introSection, ["[data-test-current-company]"])
-    );
+    return findIntroCompany();
   }
 
   const experienceEntries = Array.from(experienceSection.querySelectorAll("li"))
@@ -81,10 +90,7 @@ function findCurrentCompany(main, introSection) {
     experienceEntries.find((entry) => /\b(present|current)\b/i.test(visibleText(entry))) ||
     experienceEntries[0];
   if (!currentEntry) {
-    return (
-      visibleText(introCompanyLink()) ||
-      firstVisibleText(introSection, ["[data-test-current-company]"])
-    );
+    return findIntroCompany();
   }
 
   const companyLink = Array.from(
@@ -100,7 +106,10 @@ function findCurrentCompany(main, introSection) {
   if (companyLine) {
     return visibleText(companyLine).split(" · ")[0].trim();
   }
-  return firstVisibleText(currentEntry, ["[data-test-company-name]"]);
+  return (
+    firstVisibleText(currentEntry, ["[data-test-company-name]"]) ||
+    findIntroCompany()
+  );
 }
 
 function normalizeProfileUrl(value) {
@@ -136,6 +145,175 @@ function findVisibleProfileUrls() {
     }
   }
   return { ok: true, urls };
+}
+
+function findSelectedJobResult() {
+  if (!/^\/jobs\/search-results\/?$/i.test(window.location.pathname)) {
+    return {
+      ok: false,
+      error: "Open a LinkedIn jobs search-results page first.",
+    };
+  }
+
+  const selectedJobId = new URL(window.location.href).searchParams.get(
+    "currentJobId"
+  );
+  if (!selectedJobId || !/^\d+$/.test(selectedJobId)) {
+    return {
+      ok: false,
+      error: "Select a job from the LinkedIn search results first.",
+    };
+  }
+
+  return {
+    ok: true,
+    job: {
+      job_title: "",
+      company_name: "",
+      job_url: `https://www.linkedin.com/jobs/view/${selectedJobId}/`,
+    },
+  };
+}
+
+function findJobDetails() {
+  const jobMatch = window.location.pathname.match(/^\/jobs\/view\/(\d+)\/?$/i);
+  if (!jobMatch) {
+    return { ok: false, error: "Open a LinkedIn job view page first." };
+  }
+
+  const main = document.querySelector("main");
+  if (!main) {
+    return { ok: false, error: "Could not read the LinkedIn job page." };
+  }
+
+  const companyLink = Array.from(
+    main.querySelectorAll('a[href*="/company/"]')
+  ).find((link) => visibleText(link));
+  const companyParagraph = companyLink && companyLink.closest("p");
+  const paragraphs = Array.from(main.querySelectorAll("p"));
+  const verifiedTitle = main.querySelector('[aria-label="Verified job"]');
+  const titleElement =
+    main.querySelector("h1") ||
+    main.querySelector("[data-test-job-title], [class*='job-title']") ||
+    (verifiedTitle && verifiedTitle.closest("p")) ||
+    (companyParagraph &&
+      paragraphs
+        .slice(paragraphs.indexOf(companyParagraph) + 1)
+        .find((paragraph) => {
+          const text = visibleText(paragraph);
+          return (
+            text &&
+            !/\b(reposted|people clicked apply|applicants?|promoted by hirer|responses managed off linkedin)\b/i.test(
+              text
+            )
+          );
+        })) ||
+    paragraphs.find((paragraph) => {
+      const text = visibleText(paragraph);
+      return (
+        text &&
+        !paragraph.closest('a[href*="/company/"]') &&
+        !/\b(reposted|people clicked apply|applicants?|promoted by hirer|responses managed off linkedin)\b/i.test(
+          text
+        )
+      );
+    });
+  const jobTitle = visibleText(titleElement);
+  if (!jobTitle) {
+    return {
+      ok: false,
+      error: "The job title is not visible. Wait for the page to finish loading and try again.",
+    };
+  }
+
+  let header = titleElement.parentElement;
+  while (header && main.contains(header)) {
+    if (header.querySelector('a[href*="/company/"]')) {
+      break;
+    }
+    if (header === main) {
+      break;
+    }
+    header = header.parentElement;
+  }
+  header = header || main;
+  const companyName = visibleText(companyLink);
+  const followingParagraphs = Array.from(header.querySelectorAll("p")).filter(
+    (paragraph) =>
+      paragraph !== titleElement &&
+      !titleElement.contains(paragraph) &&
+      (titleElement.compareDocumentPosition(paragraph) & 4) !== 0
+  );
+  const locationFromParagraph = followingParagraphs
+    .map((paragraph) => {
+      const locationSpan = Array.from(paragraph.querySelectorAll("span"))
+        .map(visibleText)
+        .find(
+          (text) =>
+            text &&
+            !/\b(reposted|people clicked apply|applicants?|ago|promoted by hirer|responses managed off linkedin)\b/i.test(
+              text
+            )
+        );
+      return (
+        locationSpan ||
+        visibleText(paragraph).split(/\s*[·|]\s*/)[0].trim()
+      );
+    })
+    .find(Boolean) || "";
+  const location =
+    firstVisibleText(header, [
+      "[data-test-job-location]",
+      "[class*='top-card__location']",
+      "[class*='job-location']",
+    ]) || locationFromParagraph ||
+    Array.from(
+      header.querySelectorAll(
+        "[class*='job-insight'], [class*='top-card__bullet'], li"
+      )
+    )
+      .map(visibleText)
+      .find(
+        (text) =>
+          text &&
+          !/\b(full[- ]time|part[- ]time|contract|temporary|internship|volunteer)\b/i.test(
+            text
+          ) &&
+          !text.toLowerCase().includes(jobTitle.toLowerCase()) &&
+          (!companyName ||
+            !text.toLowerCase().includes(companyName.toLowerCase()))
+      ) || "";
+  const employmentText =
+    firstVisibleText(header, [
+      "[data-test-employment-type]",
+      "[class*='employment-type']",
+    ]) ||
+    Array.from(
+      header.querySelectorAll(
+        "[class*='job-insight'], [class*='top-card__bullet'], li, a[href*='/jobs/view/']"
+      )
+    )
+      .map(visibleText)
+      .find((text) =>
+        /\b(full[- ]time|part[- ]time|contract|temporary|internship|volunteer)\b/i.test(
+          text
+        )
+      ) || "";
+  const employmentType =
+    employmentText.match(
+      /\b(full[- ]time|part[- ]time|contract|temporary|internship|volunteer)\b/i
+    )?.[0] || "NA";
+
+  return {
+    ok: true,
+    job: {
+      job_title: jobTitle,
+      company_name: companyName,
+      job_url: `https://www.linkedin.com/jobs/view/${jobMatch[1]}/`,
+      location,
+      employment_type: employmentType,
+    },
+  };
 }
 
 function findProfileData() {
@@ -187,6 +365,10 @@ function findProfileData() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === "GET_SEARCH_PROFILE_URLS") {
     sendResponse(findVisibleProfileUrls());
+  } else if (message.action === "GET_SELECTED_JOB_RESULT") {
+    sendResponse(findSelectedJobResult());
+  } else if (message.action === "CAPTURE_JOB_DETAILS") {
+    sendResponse(findJobDetails());
   } else if (message.action === "CAPTURE_PROFILE") {
     sendResponse(findProfileData());
   }

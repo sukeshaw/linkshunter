@@ -9,17 +9,20 @@ of LinkedIn profiles. It uses Clerk for extension sign-in.
 2. Set `REACT_APP_CLERK_PUBLISHABLE_KEY` to the Clerk publishable key for your
    `*.clerk.accounts.dev` instance in the shell used to build.
 3. Run `npm run build` for an optimized Firefox production build, or
-   `npm run build:watch` to rebuild that production build when files change.
-   Both write to `build/` and activate the Firefox manifest. A successful
-   production build also creates `links-hunter-v<manifest version>.zip` in the
-   project root.
+   `npm run build:chrome` for an optimized Chrome production build.
+   The Firefox build writes to `build/` and creates
+   `links-hunter-v<manifest version>.zip`. The Chrome build writes to
+   `build-chrome/` and creates
+   `links-hunter-chrome-v<manifest version>.zip` in the project root.
+   Run `npm run build:watch` to rebuild the Firefox production build when files
+   change.
 4. For a faster, unoptimized development build, run `npm run build:dev`. It
    writes to `build-dev/` and activates the Firefox manifest without changing
    the production build in `build/`.
 5. In Firefox, load `build/` for production or `build-dev/` for development as
    a temporary add-on from `about:debugging`.
-6. For Chrome, copy `public/manifest.json` to the chosen output directory's
-   `manifest.json`, then load that directory as an unpacked extension.
+6. In Chrome, open `chrome://extensions`, enable **Developer mode**, and select
+   **Load unpacked** to load `build-chrome/`.
 
 For PowerShell, set the build variable with
 `$env:REACT_APP_CLERK_PUBLISHABLE_KEY = "pk_test_..."`. Do not put a Clerk
@@ -46,8 +49,13 @@ Copy-Item .\build-firefox\manifest.firefox.json .\build-firefox\manifest.json -F
    **Capture this page**. To capture a batch, open a LinkedIn **People** search
    results page, such as
    `https://www.linkedin.com/search/results/people/?keywords=engineer`, and
-   select **Start**.
-3. Select **Save captured profiles** to send captured profiles to the API.
+   select **Start**. Successfully captured profiles are sent to the API
+   automatically.
+3. To capture a job, open its LinkedIn job view page or a jobs search-results
+   page. On search results, select a job first; its view page opens in a
+   temporary background tab so the extension can capture its title, company,
+   location, employment type, and job link. The temporary tab closes after
+   capture. Select **Capture this page** to save the details.
 
 The sign-in page uses the same Clerk extension provider and storage as the
 popup; after signing in, close the tab and reopen the extension. Add the
@@ -63,19 +71,29 @@ standalone method such as email/password, email OTP, or passkeys.
 
 The extension reads visible profile links from the active People search page,
 deduplicates them, and processes at most 10 per run in sequential, visible tabs.
-For each profile it reads the visible `h2` name, headline, current company,
-and location. It splits the first word of the name into `first_name` and the
+For each profile it reads the visible `h2` name, headline (the profile
+designation), current company, and location. When the current company is shown
+in the profile intro company-logo card instead of an experience section or
+company link, it reads the visible company name from that card. It splits the
+first word of the name into `first_name` and the
 remaining words into `last_name`. Captured profile fields and URLs are stored
-in extension storage. Select **Save captured profiles** in the popup to POST
-each unsaved profile to
+in extension storage, and each successfully captured profile is automatically
+POSTed to
 `https://linkshunter.vercel.app/api/profiles/<Clerk user ID>` in the production
 build, or `http://localhost:3000/api/profiles/<Clerk user ID>` in development,
-as JSON with `user_id`,
-`first_name`, `last_name`, `headline`, `current_company`, `location`, and
-`profile_url`. Fields that are not visible on a profile are saved as empty
-strings. In development, the local API must be running and accept requests from
-the extension.
-Each successful profile is marked saved so that a later retry skips it.
+as JSON with `user_id`, `first_name`, `last_name`, `headline`,
+`current_company`, `location`, and `profile_url`. Fields that are not visible
+on a profile are saved as empty strings. In development, the local API must be
+running and accept requests from the extension.
+Each successful profile is marked saved so a later retry skips it. If an API
+save fails, the captured details remain in extension storage; retry a single
+profile by capturing it again, or retry pending profiles by starting a batch.
+Job results are POSTed to
+`https://linkshunter.vercel.app/api/jobs` in production or
+`http://localhost:3000/api/jobs` in development, as JSON with `user_id`,
+`company_name`, `title`, `post_url`, `location`, and `employment_type`. Failed
+job submissions remain in extension storage and can be retried by selecting
+**Capture this page** again.
 
 LinkedIn may change its page structure; a missing visible `h2` profile name
 stops the run with an error.

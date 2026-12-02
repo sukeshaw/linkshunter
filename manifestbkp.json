@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Links Hunter",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Capture and log selected LinkedIn search-result profiles.",
   "action": {
     "default_title": "Links Hunter",
@@ -24,7 +24,8 @@
   "host_permissions": [
     "https://linkedin.com/*",
     "https://*.linkedin.com/*",
-    "https://*.clerk.accounts.dev/*"
+    "https://*.clerk.accounts.dev/*",
+    "https://linkshunter.vercel.app/*"
   ],
   "content_scripts": [
     {

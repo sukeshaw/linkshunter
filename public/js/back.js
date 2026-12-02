@@ -22,6 +22,8 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
       config: {
         limit: message.limit,
         sourceTabId: message.sourceTabId,
+        userId: message.userId,
+        apiBaseUrl: message.apiBaseUrl,
       },
     });
 

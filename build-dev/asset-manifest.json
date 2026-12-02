@@ -1,6 +1,7 @@
 {
   "files": {
     "main.js": "./static/js/bundle.js",
+    "static/js/src_ClerkApp_tsx.chunk.js": "./static/js/src_ClerkApp_tsx.chunk.js",
     "static/js/node_modules_clerk_ui_dist_no-rhc_lazyModules_common_js.chunk.js": "./static/js/node_modules_clerk_ui_dist_no-rhc_lazyModules_common_js.chunk.js",
     "signin.js": "./static/js/signin.chunk.js",
     "signup.js": "./static/js/signup.chunk.js",
@@ -105,8 +106,10 @@
     "static/js/vendors-node_modules_clerk_ui_dist_no-rhc_components_OAuthConsent_ListGroup_js-node_modules_c-caf035.chunk.js": "./static/js/vendors-node_modules_clerk_ui_dist_no-rhc_components_OAuthConsent_ListGroup_js-node_modules_c-caf035.chunk.js",
     "static/js/vendors-node_modules_clerk_ui_dist_no-rhc_common_CustomPageContentContainer_js-node_modules_c-4eef78.chunk.js": "./static/js/vendors-node_modules_clerk_ui_dist_no-rhc_common_CustomPageContentContainer_js-node_modules_c-4eef78.chunk.js",
     "static/js/vendors-node_modules_clerk_ui_dist_no-rhc_components_CreateOrganization_CreateOrganizationFor-40941e.chunk.js": "./static/js/vendors-node_modules_clerk_ui_dist_no-rhc_components_CreateOrganization_CreateOrganizationFor-40941e.chunk.js",
+    "static/js/vendors-node_modules_clerk_chrome-extension_dist_esm_index_js.chunk.js": "./static/js/vendors-node_modules_clerk_chrome-extension_dist_esm_index_js.chunk.js",
     "index.html": "./index.html",
     "bundle.js.map": "./static/js/bundle.js.map",
+    "src_ClerkApp_tsx.chunk.js.map": "./static/js/src_ClerkApp_tsx.chunk.js.map",
     "node_modules_clerk_ui_dist_no-rhc_lazyModules_common_js.chunk.js.map": "./static/js/node_modules_clerk_ui_dist_no-rhc_lazyModules_common_js.chunk.js.map",
     "signin.chunk.js.map": "./static/js/signin.chunk.js.map",
     "signup.chunk.js.map": "./static/js/signup.chunk.js.map",
@@ -210,7 +213,8 @@
     "vendors-node_modules_clerk_shared_dist_internal_clerk-js_passkeys_mjs-node_modules_clerk_ui_d-b738da.chunk.js.map": "./static/js/vendors-node_modules_clerk_shared_dist_internal_clerk-js_passkeys_mjs-node_modules_clerk_ui_d-b738da.chunk.js.map",
     "vendors-node_modules_clerk_ui_dist_no-rhc_components_OAuthConsent_ListGroup_js-node_modules_c-caf035.chunk.js.map": "./static/js/vendors-node_modules_clerk_ui_dist_no-rhc_components_OAuthConsent_ListGroup_js-node_modules_c-caf035.chunk.js.map",
     "vendors-node_modules_clerk_ui_dist_no-rhc_common_CustomPageContentContainer_js-node_modules_c-4eef78.chunk.js.map": "./static/js/vendors-node_modules_clerk_ui_dist_no-rhc_common_CustomPageContentContainer_js-node_modules_c-4eef78.chunk.js.map",
-    "vendors-node_modules_clerk_ui_dist_no-rhc_components_CreateOrganization_CreateOrganizationFor-40941e.chunk.js.map": "./static/js/vendors-node_modules_clerk_ui_dist_no-rhc_components_CreateOrganization_CreateOrganizationFor-40941e.chunk.js.map"
+    "vendors-node_modules_clerk_ui_dist_no-rhc_components_CreateOrganization_CreateOrganizationFor-40941e.chunk.js.map": "./static/js/vendors-node_modules_clerk_ui_dist_no-rhc_components_CreateOrganization_CreateOrganizationFor-40941e.chunk.js.map",
+    "vendors-node_modules_clerk_chrome-extension_dist_esm_index_js.chunk.js.map": "./static/js/vendors-node_modules_clerk_chrome-extension_dist_esm_index_js.chunk.js.map"
   },
   "entrypoints": [
     "static/js/bundle.js"

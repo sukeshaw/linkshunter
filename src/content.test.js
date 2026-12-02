@@ -72,6 +72,208 @@ test("collects a LinkedIn profile link with additional anchor classes and spans"
   });
 });
 
+test("uses currentJobId to build the selected job view URL", () => {
+  linkedInWindow.location.href =
+    "https://www.linkedin.com/jobs/search-results/?keywords=engineer&currentJobId=4481112705";
+  linkedInWindow.location.pathname = "/jobs/search-results/";
+  document.body.innerHTML = `
+    <main>
+      <div componentkey="job-card-component-ref-4481112705">
+        <p><span aria-hidden="true">Senior UI Engineer - Web</span></p>
+        <p><a href="https://www.linkedin.com/company/movado-group-inc/life/">Movado Group, Inc</a></p>
+      </div>
+      <div componentkey="job-card-component-ref-4481112705">
+        <p><span aria-hidden="true">Duplicate result</span></p>
+      </div>
+      <div componentkey="job-card-component-ref-555000">
+        <p><span aria-hidden="true">Another Job</span></p>
+      </div>
+    </main>
+  `;
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "GET_SELECTED_JOB_RESULT" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: true,
+    job: {
+      job_title: "",
+      company_name: "",
+      job_url: "https://www.linkedin.com/jobs/view/4481112705/",
+    },
+  });
+});
+
+test("uses currentJobId even when job cards have not rendered yet", () => {
+  linkedInWindow.location.href =
+    "https://www.linkedin.com/jobs/search-results/?keywords=engineer&currentJobId=4446441642";
+  linkedInWindow.location.pathname = "/jobs/search-results/";
+  document.body.innerHTML = "";
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "GET_SELECTED_JOB_RESULT" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: true,
+    job: {
+      job_title: "",
+      company_name: "",
+      job_url: "https://www.linkedin.com/jobs/view/4446441642/",
+    },
+  });
+});
+
+test("captures job details from a LinkedIn job view page", () => {
+  linkedInWindow.location.href = "https://www.linkedin.com/jobs/view/4446441642/";
+  linkedInWindow.location.pathname = "/jobs/view/4446441642/";
+  document.body.innerHTML = `
+    <main>
+      <section>
+        <h1>Senior Software Engineer</h1>
+        <a href="https://www.linkedin.com/company/acme/">Acme</a>
+        <span data-test-job-location>Seattle, WA</span>
+        <span data-test-employment-type>Full-time</span>
+      </section>
+    </main>
+  `;
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "CAPTURE_JOB_DETAILS" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: true,
+    job: {
+      job_title: "Senior Software Engineer",
+      company_name: "Acme",
+      job_url: "https://www.linkedin.com/jobs/view/4446441642/",
+      location: "Seattle, WA",
+      employment_type: "Full-time",
+    },
+  });
+});
+
+test("captures job details from LinkedIn's generated-class job header markup", () => {
+  linkedInWindow.location.href = "https://www.linkedin.com/jobs/view/4446441642/";
+  linkedInWindow.location.pathname = "/jobs/view/4446441642/";
+  document.body.innerHTML = `
+    <main>
+      <div>
+        <div>
+          <a href="https://www.linkedin.com/company/deloitte/life/"
+             aria-label="Company, Deloitte."
+             componentkey="auto-binding-4446441642">
+            <p>Deloitte</p>
+          </a>
+        </div>
+        <div>
+          <p>
+            Specialist Deputy Manager - Full Stack Web Developer - Brand,
+            Marketing and Communication
+            <a href="#"><span role="img" aria-label="Verified job"></span></a>
+          </p>
+        </div>
+        <p>
+          <span>Bengaluru, Karnataka, India</span>
+          <span> · </span>
+          <span>Reposted 2 weeks ago</span>
+          <span> · </span>
+          <span>Over 100 people clicked apply</span>
+        </p>
+        <a href="https://www.linkedin.com/jobs/view/4446441642/?alternateChannel=search">
+          <span>
+            <svg aria-hidden="true"></svg>
+            <span>Full-time</span>
+          </span>
+        </a>
+      </div>
+    </main>
+  `;
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "CAPTURE_JOB_DETAILS" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: true,
+    job: {
+      job_title:
+        "Specialist Deputy Manager - Full Stack Web Developer - Brand, Marketing and Communication",
+      company_name: "Deloitte",
+      job_url: "https://www.linkedin.com/jobs/view/4446441642/",
+      location: "Bengaluru, Karnataka, India",
+      employment_type: "Full-time",
+    },
+  });
+});
+
+test("uses NA when employment type is missing from the job view page", () => {
+  linkedInWindow.location.href = "https://www.linkedin.com/jobs/view/4446441642/";
+  linkedInWindow.location.pathname = "/jobs/view/4446441642/";
+  document.body.innerHTML = `
+    <main>
+      <section>
+        <h1>Senior Software Engineer</h1>
+        <a href="https://www.linkedin.com/company/acme/">Acme</a>
+        <span data-test-job-location>Seattle, WA</span>
+      </section>
+    </main>
+  `;
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "CAPTURE_JOB_DETAILS" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: true,
+    job: {
+      job_title: "Senior Software Engineer",
+      company_name: "Acme",
+      job_url: "https://www.linkedin.com/jobs/view/4446441642/",
+      location: "Seattle, WA",
+      employment_type: "NA",
+    },
+  });
+});
+
+test("requires a visible job title on a LinkedIn job view page", () => {
+  linkedInWindow.location.href = "https://www.linkedin.com/jobs/view/4446441642/";
+  linkedInWindow.location.pathname = "/jobs/view/4446441642/";
+  document.body.innerHTML = "<main><h1></h1></main>";
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "CAPTURE_JOB_DETAILS" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: false,
+    error:
+      "The job title is not visible. Wait for the page to finish loading and try again.",
+  });
+});
+
+test("requires a selected job on the jobs search-results page", () => {
+  linkedInWindow.location.href =
+    "https://www.linkedin.com/jobs/search-results/?keywords=engineer";
+  linkedInWindow.location.pathname = "/jobs/search-results/";
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "GET_SELECTED_JOB_RESULT" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: false,
+    error: "Select a job from the LinkedIn search results first.",
+  });
+});
+
+test("rejects job collection outside the jobs search-results page", () => {
+  linkedInWindow.location.pathname = "/jobs/";
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "GET_SELECTED_JOB_RESULT" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: false,
+    error: "Open a LinkedIn jobs search-results page first.",
+  });
+});
+
 test("does not collect links outside a LinkedIn people results page", () => {
   linkedInWindow.location.pathname = "/feed/";
   const sendResponse = jest.fn();
@@ -191,6 +393,42 @@ test("reads headline and location in the profile intro DOM order", () => {
       headline: "Enterprise Account Executive | AI-first GTM",
       current_company: "",
       location: "Greater Bengaluru Area",
+    },
+  });
+});
+
+test("captures the company from a profile intro company-logo card", () => {
+  linkedInWindow.location.href = "https://www.linkedin.com/in/sasi-ganesh/";
+  linkedInWindow.location.pathname = "/in/sasi-ganesh/";
+  document.body.innerHTML = `
+    <main>
+      <div>
+        <h2>SASI GANESH</h2>
+        <p>· 2nd</p>
+        <p>Business Development | Inside Sales</p>
+        <p>College of Engineering, Guindy</p>
+        <div><p>Greater Chennai Area</p></div>
+        <div role="button">
+          <figure>
+            <img src="https://media.licdn.com/company-logo_100_100/company-logo.png" />
+          </figure>
+          <p><span>College of Engineering, Guindy</span></p>
+        </div>
+      </div>
+    </main>
+  `;
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "CAPTURE_PROFILE" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: true,
+    profile: {
+      first_name: "SASI",
+      last_name: "GANESH",
+      headline: "Business Development | Inside Sales",
+      current_company: "College of Engineering, Guindy",
+      location: "Greater Chennai Area",
     },
   });
 });

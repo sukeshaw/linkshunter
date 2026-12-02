@@ -25,6 +25,7 @@
   "scripts": {
     "start": "react-scripts start",
     "build": "node scripts/build-firefox.js",
+    "build:chrome": "node scripts/build-chrome.js",
     "build:dev": "node scripts/build-dev.js",
     "build:watch": "node scripts/watch-build.js",
     "test": "react-scripts test",

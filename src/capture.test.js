@@ -4,11 +4,17 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
-test("opens profiles sequentially and stores captured profile data without calling an API", async () => {
+test("opens profiles sequentially and saves each captured profile to the API", async () => {
   const consoleLog = jest.fn();
-  const fetch = jest.fn();
+  const fetch = jest.fn().mockResolvedValue({ ok: true, status: 200 });
   const statusElement = { dataset: {}, textContent: "" };
-  const storageSet = jest.fn().mockResolvedValue(undefined);
+  const storedValues = { capturedProfiles: [], savedProfileUrls: [] };
+  const storageSet = jest.fn(async (values) => {
+    Object.assign(storedValues, values);
+  });
+  const storageGet = jest.fn(async (keys) =>
+    Object.fromEntries(keys.map((key) => [key, storedValues[key]]))
+  );
   let nextTabId = 2;
   let capturedProfile = 0;
   const profiles = [
@@ -52,7 +58,7 @@ test("opens profiles sequentially and stores captured profile data without calli
     update: jest.fn().mockResolvedValue(undefined),
   };
   const context = {
-    chrome: { tabs, storage: { local: { set: storageSet } } },
+    chrome: { tabs, storage: { local: { get: storageGet, set: storageSet } } },
     document: { getElementById: jest.fn(() => statusElement) },
     fetch,
     URL,
@@ -66,7 +72,12 @@ test("opens profiles sequentially and stores captured profile data without calli
     context
   );
 
-  await context.runCapture({ sourceTabId: 1, limit: 10 });
+  await context.runCapture({
+    sourceTabId: 1,
+    limit: 10,
+    userId: "user-123",
+    apiBaseUrl: "http://localhost:3000",
+  });
 
   expect(tabs.create.mock.calls).toEqual([
     [{ url: profiles[0], active: true }],
@@ -97,7 +108,25 @@ test("opens profiles sequentially and stores captured profile data without calli
       },
     ],
   ]);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenNthCalledWith(
+    1,
+    "http://localhost:3000/api/profiles/user-123",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        user_id: "user-123",
+        first_name: "Alex",
+        last_name: "Doe",
+        headline: "Staff Engineer",
+        current_company: "Acme, Inc.",
+        location: "Seattle, Washington",
+        profile_url: profiles[0],
+      }),
+    })
+  );
+  expect(storedValues.capturedProfiles).toEqual([]);
+  expect(storedValues.savedProfileUrls).toEqual(profiles);
   expect(storageSet).toHaveBeenCalledWith({
     capturedProfiles: [
       {
@@ -120,6 +149,10 @@ test("opens profiles sequentially and stores captured profile data without calli
         location: "Seattle, Washington",
         profile_url: profiles[0],
       },
+    ],
+  });
+  expect(storageSet).toHaveBeenCalledWith({
+    capturedProfiles: [
       {
         first_name: "Sam",
         last_name: "Lee",
@@ -130,11 +163,11 @@ test("opens profiles sequentially and stores captured profile data without calli
       },
     ],
   });
-  expect(statusElement.textContent).toBe("Captured 2 profiles.");
+  expect(statusElement.textContent).toBe("Captured and saved 2 profiles.");
   expect(storageSet).toHaveBeenLastCalledWith({
     captureStatus: {
       state: "completed",
-      message: "Captured 2 profiles.",
+      message: "Captured and saved 2 profiles.",
       completed: 2,
       total: 2,
     }

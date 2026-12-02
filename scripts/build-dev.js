@@ -15,7 +15,7 @@ const formatWebpackMessages = require("react-dev-utils/formatWebpackMessages");
 
 paths.publicUrlOrPath = "./";
 
-const config = configFactory("development");
+const config = configFactory(process.env.NODE_ENV);
 config.output.path = paths.appBuild;
 config.output.publicPath = "./";
 config.optimization.minimize = false;

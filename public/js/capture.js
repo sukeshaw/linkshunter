@@ -84,18 +84,75 @@ async function sendTabMessageWithRetry(tabId, message) {
   );
 }
 
+async function saveProfile(profile, userId, apiBaseUrl) {
+  const response = await fetch(
+    `${apiBaseUrl}/api/profiles/${encodeURIComponent(userId)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: userId,
+        first_name: profile.first_name,
+        last_name: profile.last_name,
+        headline: profile.headline || "",
+        current_company: profile.current_company || "",
+        location: profile.location || "",
+        profile_url: profile.profile_url,
+      }),
+    }
+  );
+  if (!response.ok) {
+    throw new Error(
+      `API request failed with status ${response.status} for ${profile.profile_url}.`
+    );
+  }
+
+  const stored = await extensionApi.storage.local.get([
+    "capturedProfiles",
+    "savedProfileUrls",
+  ]);
+  const storedProfiles = Array.isArray(stored.capturedProfiles)
+    ? stored.capturedProfiles
+    : [];
+  const savedUrls = new Set(
+    Array.isArray(stored.savedProfileUrls) ? stored.savedProfileUrls : []
+  );
+  savedUrls.add(profile.profile_url);
+  await extensionApi.storage.local.set({
+    capturedProfiles: storedProfiles.filter(
+      (storedProfile) => storedProfile.profile_url !== profile.profile_url
+    ),
+    savedProfileUrls: Array.from(savedUrls),
+  });
+}
+
 async function runCapture(config) {
   let profileTabId;
-  const { sourceTabId } = config;
+  const { sourceTabId, userId, apiBaseUrl } = config;
 
   try {
     completed = 0;
     total = 0;
+    if (!userId || !apiBaseUrl) {
+      throw new Error("Could not read your sign-in details. Sign in again.");
+    }
+
+    const stored = await extensionApi.storage.local.get([
+      "capturedProfiles",
+      "savedProfileUrls",
+    ]);
+    const savedUrls = new Set(
+      Array.isArray(stored.savedProfileUrls) ? stored.savedProfileUrls : []
+    );
+    capturedProfiles = Array.isArray(stored.capturedProfiles)
+      ? stored.capturedProfiles.filter(
+          (profile) => !savedUrls.has(profile.profile_url)
+        )
+      : [];
+    for (const profile of capturedProfiles) {
+      await saveProfile(profile, userId, apiBaseUrl);
+    }
     capturedProfiles = [];
-    await extensionApi.storage.local.set({
-      capturedProfiles,
-      savedProfileUrls: [],
-    });
 
     const sourceTab = await extensionApi.tabs.get(sourceTabId);
     const sourceHost = sourceTab.url ? new URL(sourceTab.url).hostname : "";
@@ -153,6 +210,10 @@ async function runCapture(config) {
         };
         capturedProfiles = [...capturedProfiles, profile];
         await extensionApi.storage.local.set({ capturedProfiles });
+        await saveProfile(profile, userId, apiBaseUrl);
+        capturedProfiles = capturedProfiles.filter(
+          (capturedProfile) => capturedProfile.profile_url !== profile.profile_url
+        );
         console.log("LinkedIn profile captured:", {
           profileUrl,
           first_name: profile.first_name,
@@ -180,7 +241,7 @@ async function runCapture(config) {
 
     await setStatus(
       "completed",
-      `Captured ${completed} profile${completed === 1 ? "" : "s"}.`,
+      `Captured and saved ${completed} profile${completed === 1 ? "" : "s"}.`,
       completed,
       total
     );
