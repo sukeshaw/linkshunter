@@ -54,6 +54,11 @@ if (typeof manifest.version !== "string" || !/^[0-9A-Za-z.-]+$/.test(manifest.ve
   process.exit(1);
 }
 
+manifest.host_permissions = (manifest.host_permissions || []).filter(
+  (permission) => permission !== "http://localhost:3000/*"
+);
+fs.writeFileSync(activeManifest, `${JSON.stringify(manifest, null, 2)}\n`);
+
 const zipPath = path.join(root, `links-hunter-v${manifest.version}.zip`);
 const output = fs.createWriteStream(zipPath);
 const archive = archiver("zip", { zlib: { level: 9 } });

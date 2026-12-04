@@ -104,6 +104,52 @@ test("uses currentJobId to build the selected job view URL", () => {
   });
 });
 
+test("collects unique visible LinkedIn job URLs from a jobs results page", () => {
+  linkedInWindow.location.pathname = "/jobs/search-results/";
+  document.body.innerHTML = `
+    <main>
+      <div componentkey="job-card-component-ref-123">
+        <p><a href="/jobs/view/123/">Job one</a></p>
+      </div>
+      <div componentkey="job-card-component-ref-123">
+        <p>Duplicate job card</p>
+      </div>
+      <div componentkey="job-card-component-ref-456">
+        <p>Job two without a detail link</p>
+      </div>
+      <div componentkey="job-card-component-ref-not-a-number">
+        <p>Invalid job card</p>
+      </div>
+      <div componentkey="other-component-ref-789">
+        <p>Unrelated component</p>
+      </div>
+    </main>
+  `;
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "GET_SEARCH_JOB_URLS" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: true,
+    urls: [
+      "https://www.linkedin.com/jobs/view/123/",
+      "https://www.linkedin.com/jobs/view/456/",
+    ],
+  });
+});
+
+test("does not collect job URLs outside a LinkedIn jobs results page", () => {
+  linkedInWindow.location.pathname = "/jobs/view/123/";
+  const sendResponse = jest.fn();
+
+  onMessage({ action: "GET_SEARCH_JOB_URLS" }, {}, sendResponse);
+
+  expect(sendResponse).toHaveBeenCalledWith({
+    ok: false,
+    error: "Open a LinkedIn jobs search-results page first.",
+  });
+});
+
 test("uses currentJobId even when job cards have not rendered yet", () => {
   linkedInWindow.location.href =
     "https://www.linkedin.com/jobs/search-results/?keywords=engineer&currentJobId=4446441642";

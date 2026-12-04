@@ -46,6 +46,11 @@ if (manifest.manifest_version !== 3 || typeof manifest.version !== "string") {
   process.exit(1);
 }
 
+manifest.host_permissions = (manifest.host_permissions || []).filter(
+  (permission) => permission !== "http://localhost:3000/*"
+);
+fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
 const zipPath = path.join(root, `links-hunter-chrome-v${manifest.version}.zip`);
 const output = fs.createWriteStream(zipPath);
 const archive = archiver("zip", { zlib: { level: 9 } });

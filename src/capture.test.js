@@ -15,6 +15,7 @@ test("opens profiles sequentially and saves each captured profile to the API", a
   const storageGet = jest.fn(async (keys) =>
     Object.fromEntries(keys.map((key) => [key, storedValues[key]]))
   );
+  const runtimeSendMessage = jest.fn().mockResolvedValue({ ok: true, count: 1 });
   let nextTabId = 2;
   let capturedProfile = 0;
   const profiles = [
@@ -58,7 +59,11 @@ test("opens profiles sequentially and saves each captured profile to the API", a
     update: jest.fn().mockResolvedValue(undefined),
   };
   const context = {
-    chrome: { tabs, storage: { local: { get: storageGet, set: storageSet } } },
+    chrome: {
+      tabs,
+      runtime: { sendMessage: runtimeSendMessage },
+      storage: { local: { get: storageGet, set: storageSet } },
+    },
     document: { getElementById: jest.fn(() => statusElement) },
     fetch,
     URL,
@@ -109,6 +114,7 @@ test("opens profiles sequentially and saves each captured profile to the API", a
     ],
   ]);
   expect(fetch).toHaveBeenCalledTimes(2);
+  expect(runtimeSendMessage).toHaveBeenCalledTimes(2);
   expect(fetch).toHaveBeenNthCalledWith(
     1,
     "http://localhost:3000/api/profiles/user-123",

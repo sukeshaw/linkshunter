@@ -35,6 +35,9 @@ function installChromeMock(
     Object.assign(storedValues, values);
   });
   const chromeApi = {
+    runtime: {
+      sendMessage: jest.fn().mockResolvedValue({ ok: true, count: 1 }),
+    },
     storage: {
       local: {
         get: jest.fn(async (keys) => {
@@ -110,6 +113,9 @@ test("automatically saves a successfully captured active profile", async () => {
   expect(chromeApi.tabs.sendMessage).toHaveBeenCalledWith(7, {
     action: "CAPTURE_PROFILE",
   });
+  expect(chromeApi.runtime.sendMessage).toHaveBeenCalledWith({
+    action: "CAPTURE_SAVED",
+  });
   expect(fetchMock).toHaveBeenCalledWith(
     "http://localhost:3000/api/profiles/user-123",
     expect.objectContaining({
@@ -132,6 +138,141 @@ test("automatically saves a successfully captured active profile", async () => {
   expect(storageSet).toHaveBeenCalledWith({
     capturedProfiles: [],
     savedProfileUrls: ["https://www.linkedin.com/in/alex-doe/"],
+  });
+  fetchMock.mockRestore();
+});
+
+test("runs page capture when the keyboard shortcut is pending", async () => {
+  const { chromeApi, storageSet } = installChromeMock(
+    "https://www.linkedin.com/in/alex-doe/",
+    {
+      ok: true,
+      profile: {
+        first_name: "Alex",
+        last_name: "Doe",
+      },
+    }
+  );
+  await chromeApi.storage.local.set({ capturePageShortcutPending: true });
+  const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue({
+    ok: true,
+    status: 200,
+  });
+
+  render(<Content />);
+
+  await waitFor(() => {
+    expect(chromeApi.tabs.sendMessage).toHaveBeenCalledWith(7, {
+      action: "CAPTURE_PROFILE",
+    });
+  });
+  expect(storageSet).toHaveBeenCalledWith({ capturePageShortcutPending: false });
+  expect(chromeApi.runtime.sendMessage).toHaveBeenCalledWith({
+    action: "CAPTURE_SAVED",
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fetchMock.mockRestore();
+});
+
+test.each([
+  ["profile details", "https://www.linkedin.com/in/sudeep-sagar-ab2802291/"],
+  ["job details", "https://www.linkedin.com/jobs/view/4494705120/?"],
+])("shows only page capture on LinkedIn %s pages", async (_pageType, tabUrl) => {
+  installChromeMock(tabUrl, {});
+  render(<Content />);
+
+  await waitFor(() => {
+    expect(
+      screen.getByRole("button", { name: "Capture this page" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Start Multiple Profile Capture" })
+    ).not.toBeInTheDocument();
+  });
+});
+
+test("keeps multiple profile capture available on people search results", async () => {
+  installChromeMock(
+    "https://www.linkedin.com/search/results/people/?keywords=engineer",
+    {}
+  );
+  render(<Content />);
+
+  expect(
+    await screen.findByRole("button", { name: "Start Multiple Profile Capture" })
+  ).toBeInTheDocument();
+});
+
+test("captures jobs from jobs search results one at a time", async () => {
+  const firstJobUrl = "https://www.linkedin.com/jobs/view/123/";
+  const secondJobUrl = "https://www.linkedin.com/jobs/view/456/";
+  const jobs = {
+    8: {
+      job_title: "Frontend Engineer",
+      company_name: "Acme",
+      job_url: firstJobUrl,
+      location: "Seattle, WA",
+      employment_type: "Full-time",
+    },
+    9: {
+      job_title: "Product Designer",
+      company_name: "Example Co.",
+      job_url: secondJobUrl,
+      location: "Toronto, Canada",
+      employment_type: "Contract",
+    },
+  };
+  const sequence = [];
+  const { chromeApi, storageSet } = installChromeMock(
+    "https://www.linkedin.com/jobs/search-results/?keywords=engineer",
+    {}
+  );
+  let nextTabId = 8;
+  chromeApi.tabs.create.mockImplementation(async ({ url }) => {
+    sequence.push(`open:${url}`);
+    return { id: nextTabId++ };
+  });
+  chromeApi.tabs.remove.mockImplementation(async (tabId) => {
+    sequence.push(`close:${tabId}`);
+  });
+  chromeApi.tabs.sendMessage.mockImplementation(async (tabId, message) => {
+    if (tabId === 7 && message.action === "GET_SEARCH_JOB_URLS") {
+      return { ok: true, urls: [firstJobUrl, secondJobUrl] };
+    }
+    if (message.action === "CAPTURE_JOB_DETAILS") {
+      sequence.push(`capture:${tabId}`);
+      return { ok: true, job: jobs[tabId] };
+    }
+    return undefined;
+  });
+  const fetchMock = jest.spyOn(global, "fetch").mockImplementation(
+    async (_url, options) => {
+      const body = JSON.parse(options.body);
+      sequence.push(`save:${body.title}`);
+      return { ok: true, status: 200 };
+    }
+  );
+  render(<Content />);
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Multiple Jobs Capture" })
+  );
+
+  expect(await screen.findByText("Captured and saved 2 jobs.")).toBeInTheDocument();
+  expect(sequence).toEqual([
+    `open:${firstJobUrl}`,
+    "capture:8",
+    "save:Frontend Engineer",
+    "close:8",
+    `open:${secondJobUrl}`,
+    "capture:9",
+    "save:Product Designer",
+    "close:9",
+  ]);
+  expect(chromeApi.runtime.sendMessage).toHaveBeenCalledTimes(2);
+  expect(storageSet).toHaveBeenCalledWith({
+    capturedJobs: [],
+    savedJobUrls: [firstJobUrl, secondJobUrl],
   });
   fetchMock.mockRestore();
 });
@@ -324,7 +465,7 @@ test("does not show a failed batch start message twice", async () => {
   render(<Content />);
 
   fireEvent.click(
-    screen.getByRole("button", { name: "Start Multiple Profile Capture" })
+    await screen.findByRole("button", { name: "Start Multiple Profile Capture" })
   );
 
   expect(await screen.findByRole("alert")).toHaveTextContent(message);

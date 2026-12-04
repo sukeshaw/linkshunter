@@ -13,7 +13,8 @@ of LinkedIn profiles. It uses Clerk for extension sign-in.
    The Firefox build writes to `build/` and creates
    `links-hunter-v<manifest version>.zip`. The Chrome build writes to
    `build-chrome/` and creates
-   `links-hunter-chrome-v<manifest version>.zip` in the project root.
+   `links-hunter-chrome-v<manifest version>.zip` in the project root. Both
+   production builds omit the localhost API host permission.
    Run `npm run build:watch` to rebuild the Firefox production build when files
    change.
 4. For a faster, unoptimized development build, run `npm run build:dev`. It
@@ -49,13 +50,17 @@ Copy-Item .\build-firefox\manifest.firefox.json .\build-firefox\manifest.json -F
    **Capture this page**. To capture a batch, open a LinkedIn **People** search
    results page, such as
    `https://www.linkedin.com/search/results/people/?keywords=engineer`, and
-   select **Start**. Successfully captured profiles are sent to the API
-   automatically.
-3. To capture a job, open its LinkedIn job view page or a jobs search-results
-   page. On search results, select a job first; its view page opens in a
-   temporary background tab so the extension can capture its title, company,
-   location, employment type, and job link. The temporary tab closes after
-   capture. Select **Capture this page** to save the details.
+   select **Start Multiple Profile Capture**. Successfully captured profiles
+   are sent to the API automatically.
+3. On LinkedIn jobs search results, select **Multiple Jobs Capture** to capture
+   up to 10 visible jobs sequentially. The extension opens each job in a
+   temporary background tab to capture its title, company, location, employment
+   type, and job link, then closes the tab. To capture a single job, open its
+   view page or select it in search results and use **Capture this page**.
+4. Press **Alt+Shift+C** to trigger **Capture this page** from the keyboard.
+   The extension icon badge counts successfully saved captures. Check or change
+   the shortcut at `chrome://extensions/shortcuts` if Chrome leaves it
+   unassigned.
 
 The sign-in page uses the same Clerk extension provider and storage as the
 popup; after signing in, close the tab and reopen the extension. Add the

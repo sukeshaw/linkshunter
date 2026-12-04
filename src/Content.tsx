@@ -1,9 +1,10 @@
 import { useClerk, useUser } from "@clerk/chrome-extension";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 declare const browser: typeof chrome | undefined;
 
 const PROFILE_LIMIT = 10;
+const JOB_LIMIT = 10;
 const JOB_PAGE_LOAD_TIMEOUT_MS = 45000;
 const JOB_MESSAGE_RETRY_COUNT = 8;
 const API_BASE_URL =
@@ -13,6 +14,40 @@ const API_BASE_URL =
 
 function getExtensionApi(): typeof chrome {
   return typeof browser === "undefined" ? chrome : (browser as typeof chrome);
+}
+
+function isProfileOrJobDetailsPage(pageUrl: string) {
+  try {
+    const url = new URL(pageUrl);
+    return (
+      /(^|\.)linkedin\.com$/i.test(url.hostname) &&
+      (/^\/in\/[^/]+\/?$/i.test(url.pathname) ||
+        /^\/jobs\/view\/\d+\/?$/i.test(url.pathname))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isJobsSearchResultsPage(pageUrl: string) {
+  try {
+    const url = new URL(pageUrl);
+    return (
+      /(^|\.)linkedin\.com$/i.test(url.hostname) &&
+      /^\/jobs\/search-results\/?$/i.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function normalizeLinkedInJobUrl(value: string) {
+  const url = new URL(value);
+  const jobMatch = url.pathname.match(/^\/jobs\/view\/(\d+)\/?$/i);
+  if (!/(^|\.)linkedin\.com$/i.test(url.hostname) || !jobMatch) {
+    throw new Error("The results page included an unsupported LinkedIn job URL.");
+  }
+  return `https://www.linkedin.com/jobs/view/${jobMatch[1]}/`;
 }
 
 function delay(milliseconds: number) {
@@ -119,6 +154,19 @@ function Content() {
   const [savedJobUrls, setSavedJobUrls] = useState<string[]>([]);
   const [capturingPage, setCapturingPage] = useState(false);
   const [pageCaptureMessage, setPageCaptureMessage] = useState("");
+  const [activeTabUrl, setActiveTabUrl] = useState<string | null>(null);
+  const shortcutCaptureStarted = useRef(false);
+
+  useEffect(() => {
+    extensionApi.tabs
+      .query({ active: true, currentWindow: true })
+      .then(([activeTab]) => setActiveTabUrl(activeTab?.url || ""))
+      .catch((tabError: unknown) => {
+        console.error("Could not identify the active page.", tabError);
+        setActiveTabUrl("");
+        setError("Could not identify the active page.");
+      });
+  }, [extensionApi]);
 
   useEffect(() => {
     extensionApi.storage.local
@@ -270,6 +318,38 @@ function Content() {
     setSavedJobUrls(updatedSavedUrls);
   };
 
+  const saveCapturedJob = async (job: CapturedJob, userId: string) => {
+    const stored = await extensionApi.storage.local.get([
+      "capturedJobs",
+      "savedJobUrls",
+    ]);
+    const pendingJobs = Array.isArray(stored.capturedJobs)
+      ? (stored.capturedJobs as CapturedJob[])
+      : [];
+    const savedUrls = new Set(
+      Array.isArray(stored.savedJobUrls)
+        ? (stored.savedJobUrls as string[])
+        : savedJobUrls
+    );
+    if (savedUrls.has(job.job_url)) {
+      return false;
+    }
+
+    const existingJob = pendingJobs.find(
+      (pendingJob) => pendingJob.job_url === job.job_url
+    );
+    const jobToSave = existingJob ? { ...existingJob, ...job } : job;
+    const jobsToSave = existingJob
+      ? pendingJobs.map((pendingJob) =>
+          pendingJob.job_url === job.job_url ? jobToSave : pendingJob
+        )
+      : [...pendingJobs, jobToSave];
+    await extensionApi.storage.local.set({ capturedJobs: jobsToSave });
+    await saveJob(jobToSave, userId, jobsToSave);
+    await updateCaptureBadge();
+    return true;
+  };
+
   const captureJobsFromPage = async (
     tabId: number,
     userId: string,
@@ -326,20 +406,8 @@ function Content() {
         throw new Error("Could not open the selected LinkedIn job.");
       }
       const job = await captureJobDetails(extensionApi, captureTabId);
-
-      const stored = await extensionApi.storage.local.get([
-        "capturedJobs",
-        "savedJobUrls",
-      ]);
-      const pendingJobs = Array.isArray(stored.capturedJobs)
-        ? (stored.capturedJobs as CapturedJob[])
-        : [];
-      const savedUrls = new Set(
-        Array.isArray(stored.savedJobUrls)
-          ? (stored.savedJobUrls as string[])
-          : savedJobUrls
-      );
-      if (savedUrls.has(job.job_url)) {
+      const saved = await saveCapturedJob(job, userId);
+      if (!saved) {
         setPageCaptureMessage("This job has already been saved.");
         await updateCaptureStatus(
           "completed",
@@ -350,18 +418,6 @@ function Content() {
         return;
       }
 
-      const existingJob = pendingJobs.find(
-        (pendingJob) => pendingJob.job_url === job.job_url
-      );
-      const jobToSave = existingJob ? { ...existingJob, ...job } : job;
-      const jobsToSave = existingJob
-        ? pendingJobs.map((pendingJob) =>
-            pendingJob.job_url === job.job_url ? jobToSave : pendingJob
-          )
-        : [...pendingJobs, jobToSave];
-      await extensionApi.storage.local.set({ capturedJobs: jobsToSave });
-
-      await saveJob(jobToSave, userId, jobsToSave);
       setPageCaptureMessage(`Saved job: ${job.job_title}.`);
       await updateCaptureStatus("completed", "Captured and saved the LinkedIn job.", 1, 1);
     } finally {
@@ -373,6 +429,82 @@ function Content() {
         }
       }
     }
+  };
+
+  const captureMultipleJobsFromSearchResults = async (
+    tabId: number,
+    userId: string
+  ) => {
+    const searchResult = (await extensionApi.tabs.sendMessage(tabId, {
+      action: "GET_SEARCH_JOB_URLS",
+    })) as { ok?: boolean; urls?: string[]; error?: string } | undefined;
+    if (!searchResult?.ok || !Array.isArray(searchResult.urls)) {
+      throw new Error(
+        searchResult?.error || "Could not find LinkedIn job results."
+      );
+    }
+
+    const jobUrls = Array.from(
+      new Set(searchResult.urls.map(normalizeLinkedInJobUrl))
+    ).slice(0, JOB_LIMIT);
+    if (jobUrls.length === 0) {
+      throw new Error("No visible job links were found in the search results.");
+    }
+
+    await updateCaptureStatus(
+      "running",
+      `Capturing ${jobUrls.length} LinkedIn jobs...`,
+      0,
+      jobUrls.length
+    );
+
+    let completed = 0;
+    let saved = 0;
+    let alreadySaved = 0;
+    for (const jobUrl of jobUrls) {
+      let jobTabId: number | undefined;
+      try {
+        const jobTab = await extensionApi.tabs.create({
+          url: jobUrl,
+          active: false,
+        });
+        if (typeof jobTab.id !== "number") {
+          throw new Error("Could not open a LinkedIn job tab.");
+        }
+        jobTabId = jobTab.id;
+        await waitForTabToLoad(extensionApi, jobTabId);
+        const job = await captureJobDetails(extensionApi, jobTabId);
+        if (await saveCapturedJob(job, userId)) {
+          saved += 1;
+        } else {
+          alreadySaved += 1;
+        }
+      } finally {
+        if (jobTabId !== undefined) {
+          try {
+            await extensionApi.tabs.remove(jobTabId);
+          } catch (cleanupError: unknown) {
+            console.error("Could not close the temporary LinkedIn job tab.", cleanupError);
+          }
+        }
+      }
+
+      completed += 1;
+      await updateCaptureStatus(
+        "running",
+        `Captured ${completed} of ${jobUrls.length} jobs...`,
+        completed,
+        jobUrls.length
+      );
+    }
+
+    const summary =
+      saved === 0
+        ? `All ${alreadySaved} LinkedIn jobs were already saved.`
+        : `Captured and saved ${saved} job${saved === 1 ? "" : "s"}${
+            alreadySaved > 0 ? `; skipped ${alreadySaved} already saved` : ""
+          }.`;
+    await updateCaptureStatus("completed", summary, completed, jobUrls.length);
   };
 
   const captureCurrentPage = async () => {
@@ -463,6 +595,7 @@ function Content() {
       );
       if (existingProfile) {
         await saveProfile(existingProfile, user.id, existingProfiles);
+        await updateCaptureBadge();
         setPageCaptureMessage("Saved the captured profile.");
         await updateCaptureStatus("completed", "Captured and saved 1 profile.", 1, 1);
         return;
@@ -472,6 +605,7 @@ function Content() {
       await extensionApi.storage.local.set({ capturedProfiles: updatedProfiles });
       try {
         await saveProfile(profile, user.id, updatedProfiles);
+        await updateCaptureBadge();
         setPageCaptureMessage(
           `Captured and saved ${profile.first_name} ${profile.last_name}.`
         );
@@ -499,8 +633,22 @@ function Content() {
     }
   };
 
+  const updateCaptureBadge = async () => {
+    try {
+      const response = (await extensionApi.runtime.sendMessage({
+        action: "CAPTURE_SAVED",
+      })) as { ok?: boolean; error?: string } | undefined;
+      if (!response?.ok) {
+        throw new Error(response?.error || "Could not update the capture count badge.");
+      }
+    } catch (badgeError: unknown) {
+      console.error("Could not update the capture count badge.", badgeError);
+    }
+  };
+
   const startCapture = async () => {
     setError("");
+    let captureKind: "profiles" | "jobs" = "profiles";
     try {
       if (!user?.id) {
         throw new Error("Could not read your Clerk user ID. Sign in again.");
@@ -510,8 +658,15 @@ function Content() {
         active: true,
         currentWindow: true,
       });
-      if (!activeTab?.id) {
+      if (!activeTab?.id || !activeTab.url) {
         throw new Error("Could not find the active LinkedIn search tab.");
+      }
+
+      if (isJobsSearchResultsPage(activeTab.url)) {
+        captureKind = "jobs";
+        await updateCaptureStatus("running", "Finding LinkedIn job links...");
+        await captureMultipleJobsFromSearchResults(activeTab.id, user.id);
+        return;
       }
 
       await extensionApi.storage.local.set({
@@ -556,13 +711,66 @@ function Content() {
       const message =
         startError instanceof Error
           ? startError.message
-          : "Could not start profile capture.";
+          : captureKind === "jobs"
+            ? "Could not capture LinkedIn jobs."
+            : "Could not start profile capture.";
       setError(message);
       await extensionApi.storage.local.set({
         captureStatus: { state: "failed", message } satisfies CaptureStatus,
       });
     }
   };
+
+  const capturePageRef = useRef(captureCurrentPage);
+  capturePageRef.current = captureCurrentPage;
+
+  const showMultipleProfileCapture =
+    activeTabUrl !== null && !isProfileOrJobDetailsPage(activeTabUrl);
+  const isJobSearchResultsPage =
+    activeTabUrl !== null && isJobsSearchResultsPage(activeTabUrl);
+
+  useEffect(() => {
+    if (!user?.id) {
+      return;
+    }
+
+    const consumeShortcutCapture = async () => {
+      if (shortcutCaptureStarted.current) {
+        return;
+      }
+      shortcutCaptureStarted.current = true;
+      await extensionApi.storage.local.set({ capturePageShortcutPending: false });
+      await capturePageRef.current();
+    };
+    const reportShortcutError = (shortcutError: unknown) => {
+      console.error("Could not start capture from the keyboard shortcut.", shortcutError);
+      setError("Could not start capture from the keyboard shortcut.");
+    };
+    const handleStorageChange = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      areaName: string
+    ) => {
+      if (
+        areaName === "local" &&
+        changes.capturePageShortcutPending?.newValue === true
+      ) {
+        consumeShortcutCapture().catch(reportShortcutError);
+      }
+    };
+
+    extensionApi.storage.onChanged.addListener(handleStorageChange);
+    extensionApi.storage.local
+      .get("capturePageShortcutPending")
+      .then((stored) => {
+        if (stored.capturePageShortcutPending === true) {
+          return consumeShortcutCapture();
+        }
+        return undefined;
+      })
+      .catch(reportShortcutError);
+
+    return () => extensionApi.storage.onChanged.removeListener(handleStorageChange);
+  }, [extensionApi, user?.id]);
 
   return (
     <section className="capture-panel">
@@ -582,8 +790,11 @@ function Content() {
       <p className="help-text">
         Use Capture this page on a LinkedIn profile, jobs search-results page,
         or job view page. On job results, select a job first; its view page
-        opens in a background tab to capture the details, then closes. Start
-        Multiple Profile Capture processes up to {PROFILE_LIMIT} profiles.
+        opens in a background tab to capture the details, then closes.
+        {showMultipleProfileCapture && isJobSearchResultsPage &&
+          ` Multiple Jobs Capture processes up to ${JOB_LIMIT} jobs.`}
+        {showMultipleProfileCapture && !isJobSearchResultsPage &&
+          ` Start Multiple Profile Capture processes up to ${PROFILE_LIMIT} profiles.`}
       </p>
       <button
         type="button"
@@ -598,16 +809,22 @@ function Content() {
           {pageCaptureMessage}
         </p>
       )}
-      <button
-        type="button"
-        className="primary-button"
-        onClick={startCapture}
-        disabled={status.state === "running"}
-      >
-        {status.state === "running"
-          ? "Profile capture in progress..."
-          : "Start Multiple Profile Capture"}
-      </button>
+      {showMultipleProfileCapture && (
+        <button
+          type="button"
+          className="primary-button"
+          onClick={startCapture}
+          disabled={status.state === "running"}
+        >
+          {status.state === "running"
+            ? isJobSearchResultsPage
+              ? "Job capture in progress..."
+              : "Profile capture in progress..."
+            : isJobSearchResultsPage
+              ? "Multiple Jobs Capture"
+              : "Start Multiple Profile Capture"}
+        </button>
+      )}
 
       <p className={`status status-${status.state}`} role="status" aria-live="polite">
         {status.message}

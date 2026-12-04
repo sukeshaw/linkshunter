@@ -175,6 +175,46 @@ function findSelectedJobResult() {
   };
 }
 
+function normalizeJobUrl(value) {
+  try {
+    const url = new URL(value, window.location.origin);
+    const jobMatch = url.pathname.match(/^\/jobs\/view\/(\d+)\/?$/i);
+    if (!/(^|\.)linkedin\.com$/i.test(url.hostname) || !jobMatch) {
+      return null;
+    }
+    return `https://www.linkedin.com/jobs/view/${jobMatch[1]}/`;
+  } catch (error) {
+    return null;
+  }
+}
+
+function findVisibleJobUrls() {
+  if (!/^\/jobs\/search-results\/?$/i.test(window.location.pathname)) {
+    return {
+      ok: false,
+      error: "Open a LinkedIn jobs search-results page first.",
+    };
+  }
+
+  const urls = [];
+  const seen = new Set();
+  for (const jobCard of document.querySelectorAll(
+    '[componentkey^="job-card-component-ref-"]'
+  )) {
+    const componentKey = jobCard.getAttribute("componentkey") || "";
+    const jobMatch = componentKey.match(/^job-card-component-ref-(\d+)$/i);
+    if (!jobMatch) {
+      continue;
+    }
+    const jobId = jobMatch[1];
+    if (!seen.has(jobId)) {
+      seen.add(jobId);
+      urls.push(`https://www.linkedin.com/jobs/view/${jobId}/`);
+    }
+  }
+  return { ok: true, urls };
+}
+
 function findJobDetails() {
   const jobMatch = window.location.pathname.match(/^\/jobs\/view\/(\d+)\/?$/i);
   if (!jobMatch) {
@@ -365,6 +405,8 @@ function findProfileData() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === "GET_SEARCH_PROFILE_URLS") {
     sendResponse(findVisibleProfileUrls());
+  } else if (message.action === "GET_SEARCH_JOB_URLS") {
+    sendResponse(findVisibleJobUrls());
   } else if (message.action === "GET_SELECTED_JOB_RESULT") {
     sendResponse(findSelectedJobResult());
   } else if (message.action === "CAPTURE_JOB_DETAILS") {

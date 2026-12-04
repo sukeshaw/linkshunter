@@ -126,6 +126,19 @@ async function saveProfile(profile, userId, apiBaseUrl) {
   });
 }
 
+async function updateCaptureBadge() {
+  try {
+    const response = await extensionApi.runtime.sendMessage({
+      action: "CAPTURE_SAVED",
+    });
+    if (!response?.ok) {
+      throw new Error(response?.error || "Could not update the capture count badge.");
+    }
+  } catch (error) {
+    console.error("Could not update the capture count badge.", error);
+  }
+}
+
 async function runCapture(config) {
   let profileTabId;
   const { sourceTabId, userId, apiBaseUrl } = config;
@@ -151,6 +164,7 @@ async function runCapture(config) {
       : [];
     for (const profile of capturedProfiles) {
       await saveProfile(profile, userId, apiBaseUrl);
+      await updateCaptureBadge();
     }
     capturedProfiles = [];
 
@@ -211,6 +225,7 @@ async function runCapture(config) {
         capturedProfiles = [...capturedProfiles, profile];
         await extensionApi.storage.local.set({ capturedProfiles });
         await saveProfile(profile, userId, apiBaseUrl);
+        await updateCaptureBadge();
         capturedProfiles = capturedProfiles.filter(
           (capturedProfile) => capturedProfile.profile_url !== profile.profile_url
         );
