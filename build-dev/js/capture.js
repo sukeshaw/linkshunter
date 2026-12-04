@@ -7,6 +7,19 @@ const MESSAGE_RETRY_COUNT = 8;
 let completed = 0;
 let total = 0;
 let capturedProfiles = [];
+let activeCaptureId;
+let activeCapturePromise;
+let activeProfileTabId;
+let activeRequestController;
+let cancellationRequested = false;
+
+function throwIfCaptureCancelled() {
+  if (cancellationRequested) {
+    const error = new Error("Profile capture was stopped.");
+    error.name = "CaptureCancelledError";
+    throw error;
+  }
+}
 
 function setStatus(state, message, done, count) {
   const statusElement = document.getElementById("status");
@@ -20,6 +33,7 @@ function setStatus(state, message, done, count) {
       message,
       completed: done,
       total: count,
+      captureType: "profiles",
     },
   });
 }
@@ -41,6 +55,7 @@ function normalizeProfileUrl(value) {
 
 async function waitForTabToLoad(tabId) {
   let onUpdated;
+  let onRemoved;
   let timer;
   const loaded = new Promise((resolve, reject) => {
     onUpdated = (updatedTabId, changeInfo) => {
@@ -48,7 +63,13 @@ async function waitForTabToLoad(tabId) {
         resolve();
       }
     };
+    onRemoved = (removedTabId) => {
+      if (removedTabId === tabId) {
+        reject(new Error("The LinkedIn profile tab was closed before it loaded."));
+      }
+    };
     extensionApi.tabs.onUpdated.addListener(onUpdated);
+    extensionApi.tabs.onRemoved.addListener(onRemoved);
     timer = setTimeout(
       () => reject(new Error("Timed out while opening a LinkedIn profile.")),
       PAGE_LOAD_TIMEOUT_MS
@@ -64,12 +85,14 @@ async function waitForTabToLoad(tabId) {
   } finally {
     clearTimeout(timer);
     extensionApi.tabs.onUpdated.removeListener(onUpdated);
+    extensionApi.tabs.onRemoved.removeListener(onRemoved);
   }
 }
 
 async function sendTabMessageWithRetry(tabId, message) {
   let lastError;
   for (let attempt = 0; attempt < MESSAGE_RETRY_COUNT; attempt += 1) {
+    throwIfCaptureCancelled();
     try {
       return await extensionApi.tabs.sendMessage(tabId, message);
     } catch (error) {
@@ -85,22 +108,29 @@ async function sendTabMessageWithRetry(tabId, message) {
 }
 
 async function saveProfile(profile, userId, apiBaseUrl) {
-  const response = await fetch(
-    `${apiBaseUrl}/api/profiles/${encodeURIComponent(userId)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_id: userId,
-        first_name: profile.first_name,
-        last_name: profile.last_name,
-        headline: profile.headline || "",
-        current_company: profile.current_company || "",
-        location: profile.location || "",
-        profile_url: profile.profile_url,
-      }),
-    }
-  );
+  activeRequestController = new AbortController();
+  let response;
+  try {
+    response = await fetch(
+      `${apiBaseUrl}/api/profiles/${encodeURIComponent(userId)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: userId,
+          first_name: profile.first_name,
+          last_name: profile.last_name,
+          headline: profile.headline || "",
+          current_company: profile.current_company || "",
+          location: profile.location || "",
+          profile_url: profile.profile_url,
+        }),
+        signal: activeRequestController.signal,
+      }
+    );
+  } finally {
+    activeRequestController = undefined;
+  }
   if (!response.ok) {
     throw new Error(
       `API request failed with status ${response.status} for ${profile.profile_url}.`
@@ -144,6 +174,7 @@ async function runCapture(config) {
   const { sourceTabId, userId, apiBaseUrl } = config;
 
   try {
+    throwIfCaptureCancelled();
     completed = 0;
     total = 0;
     if (!userId || !apiBaseUrl) {
@@ -163,6 +194,7 @@ async function runCapture(config) {
         )
       : [];
     for (const profile of capturedProfiles) {
+      throwIfCaptureCancelled();
       await saveProfile(profile, userId, apiBaseUrl);
       await updateCaptureBadge();
     }
@@ -196,6 +228,7 @@ async function runCapture(config) {
     await setStatus("running", "Capturing LinkedIn profiles...", completed, total);
 
     for (const profileUrl of urls) {
+      throwIfCaptureCancelled();
       const tab = await extensionApi.tabs.create({
         url: profileUrl,
         active: true,
@@ -204,9 +237,12 @@ async function runCapture(config) {
         throw new Error("Could not open a LinkedIn profile tab.");
       }
       profileTabId = tab.id;
+      activeProfileTabId = profileTabId;
 
       try {
+        throwIfCaptureCancelled();
         await waitForTabToLoad(profileTabId);
+        throwIfCaptureCancelled();
         const capture = await sendTabMessageWithRetry(profileTabId, {
           action: "CAPTURE_PROFILE",
         });
@@ -224,6 +260,7 @@ async function runCapture(config) {
         };
         capturedProfiles = [...capturedProfiles, profile];
         await extensionApi.storage.local.set({ capturedProfiles });
+        throwIfCaptureCancelled();
         await saveProfile(profile, userId, apiBaseUrl);
         await updateCaptureBadge();
         capturedProfiles = capturedProfiles.filter(
@@ -251,6 +288,7 @@ async function runCapture(config) {
           console.error("Could not close the temporary profile tab.", cleanupError);
         }
         profileTabId = undefined;
+        activeProfileTabId = undefined;
       }
     }
 
@@ -261,6 +299,10 @@ async function runCapture(config) {
       total
     );
   } catch (error) {
+    if (cancellationRequested) {
+      await setStatus("idle", "Profile capture stopped.", completed, total);
+      return;
+    }
     const message =
       error instanceof Error ? error.message : "Profile capture failed.";
     console.error("Profile capture failed.", error);
@@ -272,6 +314,7 @@ async function runCapture(config) {
       } catch (cleanupError) {
         console.error("Could not close the temporary profile tab.", cleanupError);
       }
+      activeProfileTabId = undefined;
     }
     try {
       await extensionApi.tabs.update(sourceTabId, { active: true });
@@ -295,13 +338,50 @@ async function startCapturePage() {
     if (!response?.ok || !response.config) {
       throw new Error(response?.error || "Could not start profile capture.");
     }
-    await runCapture(response.config);
+    activeCaptureId = response.config.captureId;
+    const stored = await extensionApi.storage.local.get("profileCaptureCancel");
+    cancellationRequested = stored.profileCaptureCancel === activeCaptureId;
+    activeCapturePromise = runCapture(response.config);
+    await activeCapturePromise;
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Could not start profile capture.";
     console.error("Could not initialize profile capture.", error);
     await setStatus("failed", message, 0, 0);
+  } finally {
+    if (activeCaptureId) {
+      try {
+        await extensionApi.runtime.sendMessage({
+          action: "PROFILE_CAPTURE_FINISHED",
+          captureId: activeCaptureId,
+        });
+      } catch (error) {
+        console.error("Could not notify the background that capture finished.", error);
+      }
+    }
+    activeCaptureId = undefined;
+    activeCapturePromise = undefined;
   }
 }
+
+extensionApi.storage.onChanged.addListener((changes, areaName) => {
+  if (
+    areaName !== "local" ||
+    changes.profileCaptureCancel?.newValue !== activeCaptureId ||
+    !activeCapturePromise
+  ) {
+    return;
+  }
+
+  cancellationRequested = true;
+  if (activeRequestController) {
+    activeRequestController.abort();
+  }
+  if (activeProfileTabId !== undefined) {
+    extensionApi.tabs.remove(activeProfileTabId).catch((error) => {
+      console.error("Could not close the active LinkedIn profile tab.", error);
+    });
+  }
+});
 
 window.addEventListener("load", startCapturePage);

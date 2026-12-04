@@ -120,6 +120,7 @@ type CaptureStatus = {
   message: string;
   completed?: number;
   total?: number;
+  captureType?: "profiles" | "jobs";
 };
 
 type CapturedProfile = {
@@ -675,6 +676,7 @@ function Content() {
           message: "Finding profile links...",
           completed: 0,
           total: 0,
+          captureType: "profiles",
         } satisfies CaptureStatus,
       });
 
@@ -694,6 +696,7 @@ function Content() {
           message: "Starting profile capture...",
           completed: 0,
           total: Math.min(searchResult.urls.length, PROFILE_LIMIT),
+          captureType: "profiles",
         } satisfies CaptureStatus,
       });
 
@@ -718,6 +721,24 @@ function Content() {
       await extensionApi.storage.local.set({
         captureStatus: { state: "failed", message } satisfies CaptureStatus,
       });
+    }
+  };
+
+  const stopProfileCapture = async () => {
+    setError("");
+    try {
+      const response = (await extensionApi.runtime.sendMessage({
+        action: "CANCEL_PROFILE_CAPTURE",
+      })) as { ok?: boolean; error?: string } | undefined;
+      if (!response?.ok) {
+        throw new Error(response?.error || "Could not stop profile capture.");
+      }
+    } catch (stopError: unknown) {
+      const message =
+        stopError instanceof Error
+          ? stopError.message
+          : "Could not stop profile capture.";
+      setError(message);
     }
   };
 
@@ -774,23 +795,37 @@ function Content() {
 
   return (
     <section className="capture-panel">
-      <p className="signed-in">
-        Signed in{user?.primaryEmailAddress?.emailAddress
-          ? ` as ${user.primaryEmailAddress.emailAddress}`
-          : ""}
-      </p>
       <button
         type="button"
-        className="secondary-button"
+        className="sign-out-icon-button"
         onClick={signOut}
+        aria-label="Sign out"
+        title={
+          user?.primaryEmailAddress?.emailAddress
+            ? `Signed in as ${user.primaryEmailAddress.emailAddress}. Click to sign out.`
+            : "Sign out"
+        }
       >
-        Sign out
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M10 17l5-5-5-5" />
+          <path d="M15 12H3" />
+          <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" />
+        </svg>
       </button>
 
       <p className="help-text">
-        Use Capture this page on a LinkedIn profile, jobs search-results page,
-        or job view page. On job results, select a job first; its view page
-        opens in a background tab to capture the details, then closes.
+        Use 'Capture this page' on a LinkedIn profile page or job view page. 
+        Use 'Start Multiple' on a job results page or profiles results page.
         {showMultipleProfileCapture && isJobSearchResultsPage &&
           ` Multiple Jobs Capture processes up to ${JOB_LIMIT} jobs.`}
         {showMultipleProfileCapture && !isJobSearchResultsPage &&
@@ -825,6 +860,15 @@ function Content() {
               : "Start Multiple Profile Capture"}
         </button>
       )}
+      {status.state === "running" && status.captureType === "profiles" && (
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={stopProfileCapture}
+        >
+          Stop capture and reset
+        </button>
+      )}
 
       <p className={`status status-${status.state}`} role="status" aria-live="polite">
         {status.message}
@@ -837,11 +881,34 @@ function Content() {
           {error}
         </p>
       )}
-      <p className="privacy-note">
-        Captured profile and job details are saved to your account
-        automatically. If a save fails, the details remain in extension
-        storage so you can retry by capturing the page again.
-      </p>
+      <a
+        className="website-link"
+        href="https://linkshunter.vercel.app"
+        target="_blank"
+        rel="noreferrer"
+      >
+        View or export your saved data on Links Hunter
+      </a>
+      <span
+        className="privacy-info"
+        role="img"
+        tabIndex={0}
+        aria-label="Privacy information: Captured profile and job details are saved to your account automatically and can be deleted at any time. If a save fails, the details remain in extension storage so you can retry by capturing the page again."
+        title="Captured profile and job details are saved to your account automatically and can be deleted at any time. If a save fails, the details remain in extension storage so you can retry by capturing the page again."
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 20 20"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+        >
+          <circle cx="10" cy="10" r="8" />
+          <path d="M10 9v5M10 6h.01" strokeLinecap="round" />
+        </svg>
+      </span>
     </section>
   );
 }

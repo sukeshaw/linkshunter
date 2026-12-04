@@ -15,6 +15,36 @@ jest.mock("@clerk/chrome-extension", () => ({
 
 const Content = require("./Content").default;
 
+test("links to the website for viewing and exporting saved data", async () => {
+  installChromeMock("https://www.linkedin.com/feed/", {});
+  render(<Content />);
+
+  await screen.findByRole("button", { name: "Start Multiple Profile Capture" });
+  expect(
+    screen.getByRole("link", { name: "View or export your saved data on Links Hunter" })
+  ).toHaveAttribute("href", "https://linkshunter.vercel.app");
+  expect(
+    screen.getByRole("img", { name: /Privacy information:.*deleted at any time/ })
+  ).toHaveAttribute(
+    "title",
+    "Captured profile and job details are saved to your account automatically and can be deleted at any time. If a save fails, the details remain in extension storage so you can retry by capturing the page again."
+  );
+});
+
+test("shows sign out as a top-right icon with the signed-in email tooltip", async () => {
+  installChromeMock("https://www.linkedin.com/feed/", {});
+  render(<Content />);
+
+  await screen.findByRole("button", { name: "Start Multiple Profile Capture" });
+  const signOutButton = screen.getByRole("button", { name: "Sign out" });
+  expect(signOutButton).toHaveAttribute(
+    "title",
+    "Signed in as user@example.com. Click to sign out."
+  );
+  expect(screen.queryByText(/Signed in as user@example\.com/)).not.toBeInTheDocument();
+  expect(signOutButton.querySelector("svg")).toBeInTheDocument();
+});
+
 function installChromeMock(
   tabUrl,
   profileResponse,
@@ -71,7 +101,7 @@ function installChromeMock(
     configurable: true,
     value: chromeApi,
   });
-  return { chromeApi, storageSet };
+  return { chromeApi, storageSet, storedValues };
 }
 
 test("automatically saves a successfully captured active profile", async () => {
@@ -201,6 +231,31 @@ test("keeps multiple profile capture available on people search results", async 
   expect(
     await screen.findByRole("button", { name: "Start Multiple Profile Capture" })
   ).toBeInTheDocument();
+});
+
+test("shows stop and reset while a profile batch capture is running", async () => {
+  const { chromeApi, storedValues } = installChromeMock(
+    "https://www.linkedin.com/search/results/people/?keywords=engineer",
+    {}
+  );
+  storedValues.captureStatus = {
+    state: "running",
+    message: "Capturing LinkedIn profiles...",
+    completed: 1,
+    total: 5,
+    captureType: "profiles",
+  };
+  render(<Content />);
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Stop capture and reset" })
+  );
+
+  await waitFor(() => {
+    expect(chromeApi.runtime.sendMessage).toHaveBeenCalledWith({
+      action: "CANCEL_PROFILE_CAPTURE",
+    });
+  });
 });
 
 test("captures jobs from jobs search results one at a time", async () => {
