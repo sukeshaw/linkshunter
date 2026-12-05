@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Links Hunter",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Capture and log selected LinkedIn search-result profiles.",
   "action": {
     "default_title": "Links Hunter",

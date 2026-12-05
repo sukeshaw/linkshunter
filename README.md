@@ -3,6 +3,15 @@
 Links Hunter is a Chrome/Firefox extension for capturing a user-started batch
 of LinkedIn profiles. It uses Clerk for extension sign-in.
 
+## Version 1.3.2
+
+- Capture the current LinkedIn page with **Alt+Shift+C**; the extension badge
+  counts successfully saved profiles and jobs.
+- Capture multiple jobs from LinkedIn job search results, processing each
+  visible job card sequentially.
+- Stop and reset a running profile batch capture from the popup.
+- Open Links Hunter from the popup to view or export saved data.
+
 ## Build and install
 
 1. Install dependencies with `npm ci`.
